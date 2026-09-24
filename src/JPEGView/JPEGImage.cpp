@@ -102,6 +102,7 @@ CJPEGImage::CJPEGImage(int nWidth, int nHeight, void* pPixels, void* pEXIFData, 
 	m_nNumberOfFrames = nNumberOfFrames;
 	m_nFrameTimeMs = nFrameTimeMs;
 	m_eJPEGChromoSampling = TJSAMP_420;
+	m_nJPEGQuality = -1;
 
 	m_nOrigWidth = m_nInitOrigWidth = nWidth;
 	m_nOrigHeight = m_nInitOrigHeight = nHeight;

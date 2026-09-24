@@ -5,10 +5,10 @@
 #include "UserCommand.h"
 #include "ProcessParams.h"
 #include "HashCompareLPCTSTR.h"
-#include <hash_map>
+#include <unordered_map>
 
 
-typedef stdext::hash_map<LPCTSTR, LPCTSTR, CHashCompareLPCTSTR> IniHashMap;
+typedef std::unordered_map<LPCTSTR, LPCTSTR, CHashLPCTSTR, CEqualLPCTSTR> IniHashMap;
 
 // INI settings
 // All settings are first searched in a file name JPEGView.ini located in User/AppData/Roaming/JPEGView
@@ -73,7 +73,7 @@ public:
 	bool ForceGDIPlus() { return m_bForceGDIPlus; }
 	bool SingleInstance() { return m_bSingleInstance; }
 	bool SingleFullScreenInstance() { return m_bSingleFullScreenInstance; }
-	int JPEGSaveQuality() { return m_nJPEGSaveQuality; }
+	int JPEGSaveQuality() { return m_nJPEGSaveQuality; } // 0 = auto (use source quality when known, else 85)
 	int WEBPSaveQuality() { return m_nWEBPSaveQuality; }
 	LPCTSTR DefaultSaveFormat() { return m_sDefaultSaveFormat; }
 	LPCTSTR FilesProcessedByWIC() { return m_sFilesProcessedByWIC; }

@@ -2,7 +2,7 @@
 #include "NLS.h"
 #include "SettingsProvider.h"
 
-stdext::hash_map<LPCTSTR, LPCTSTR, CHashCompareLPCTSTR> CNLS::sm_texts;
+std::unordered_map<LPCTSTR, LPCTSTR, CHashLPCTSTR, CEqualLPCTSTR> CNLS::sm_texts;
 bool CNLS::sm_bTableRead = false;
 
 
@@ -89,7 +89,7 @@ LPCTSTR CNLS::GetString(LPCTSTR sString) {
 	if (!sm_bTableRead) {
 		return sString; // no translation available, use English
 	}
-	hash_map<LPCTSTR, LPCTSTR, CHashCompareLPCTSTR>::const_iterator iter;
+	std::unordered_map<LPCTSTR, LPCTSTR, CHashLPCTSTR, CEqualLPCTSTR>::const_iterator iter;
 	iter = sm_texts.find(sString);
 	if (iter == sm_texts.end()) {
 		return sString; // not found

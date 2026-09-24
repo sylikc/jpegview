@@ -49,8 +49,8 @@ DisplayMonitor=-1
 ; Use AutoDetect to detect the best possible algorithm to use
 CPUType=AutoDetect
 
-; Number of CPU cores used. Set to 0 for auto detection.
-; Must be 1 to 4, or 0 for auto detect.
+; Number of CPU cores / hardware threads used for image processing. Set to 0 for auto detection.
+; Auto detect uses all logical processors (capped at 32). Manual range: 1 to 64.
 CPUCoresUsed=0
 
 ; Editor for INI files
@@ -551,7 +551,7 @@ DeleteConfirmation=OnlyWhenNoRecycleBin
 DefaultSaveFormat=jpg
 
 ; Quality when saving JPEG files (in 0..100 where 100 is the highest quality)
-JPEGSaveQuality=85
+JPEGSaveQuality=0
 
 ; Quality when saving WEBP files with lossy compression (in 0..100 where 100 is the highest quality)
 WEBPSaveQuality=85
