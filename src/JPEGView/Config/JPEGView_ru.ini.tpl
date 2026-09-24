@@ -64,7 +64,7 @@ DisplayMonitor=-1
 ; AVX2        – процессоры с архитектурой Haswell
 CPUType=AutoDetect
 
-; Количество используемых ядер процессора. Возможные значения: от 1 до 4.
+; Количество используемых ядер процессора. Возможные значения: от 1 до 64.
 ; 0 – определять автоматически.
 CPUCoresUsed=0
 
@@ -650,7 +650,7 @@ DeleteConfirmation=OnlyWhenNoRecycleBin
 DefaultSaveFormat=jpg
 
 ; Качество сохранения файлов JPEG (0 .. 100, где 100 – наивысшее качество).
-JPEGSaveQuality=85
+JPEGSaveQuality=0
 
 ; Качество сохранения файлов WEBP при сжатии с потерями (0 .. 100, где 100 – наивысшее качество).
 WEBPSaveQuality=85

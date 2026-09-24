@@ -189,8 +189,9 @@ namespace Helpers {
 	// Tests if the CPU supports AVX2, SSE, MMX(2)
 	CPUType ProbeCPU(void);
 
-	// Get number of cores per physical processor, not counting hyperthreading
-	int NumCoresPerPhysicalProc(void);
+	// Get number of hardware threads (logical processors) available to this process.
+	// Counts all packages / processor groups, including hyperthreading siblings.
+	int NumHardwareThreads(void);
 
 	// Gets the path where JPEGView stores its application data, including a trailing backslash
 	LPCTSTR JPEGViewAppDataPath();

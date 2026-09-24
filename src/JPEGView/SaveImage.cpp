@@ -135,14 +135,14 @@ static int GetJFIFBlockLength(unsigned char* pJPEGStream) {
 }
 
 // Returns the compressed JPEG stream that must be freed by the caller. NULL in case of error.
-static void* CompressAndSave(LPCTSTR sFileName, CJPEGImage * pImage, 
-							 void* pData, int nWidth, int nHeight, int nQuality, int& nJPEGStreamLen, 
+static void* CompressAndSave(LPCTSTR sFileName, CJPEGImage * pImage,
+							 void* pData, int nWidth, int nHeight, int nQuality, int& nJPEGStreamLen,
 							 bool& tjFreeNeeded, bool bCopyEXIF, bool bDeleteThumbnail) {
 	nJPEGStreamLen = 0;
 	tjFreeNeeded = true;
 	bool bOutOfMemory;
-	unsigned char* pTargetStream = (unsigned char*) TurboJpeg::Compress(pData, nWidth, nHeight, 
-		nJPEGStreamLen, bOutOfMemory, nQuality);
+	unsigned char* pTargetStream = (unsigned char*) TurboJpeg::Compress(pData, nWidth, nHeight,
+		nJPEGStreamLen, bOutOfMemory, nQuality, pImage->GetJPEGChromoSampling());
 	if (pTargetStream == NULL) {
 		return NULL;
 	}
@@ -380,10 +380,20 @@ bool CSaveImage::SaveImage(LPCTSTR sFileName, CJPEGImage * pImage, const CImageP
 	__int64 nPixelHash = 0;
 	if (eFileFormat == IF_JPEG || eFileFormat == IF_JPEG_Embedded) {
 		// Save JPEG not over GDI+ - we want to keep the meta-data if there is meta-data
+		// Prefer the original JPEG quality when known so a save without edits does not
+		// inflate or degrade the file (see GH issue #82). JPEGSaveQuality=0 enables this.
+		int nConfiguredQuality = CSettingsProvider::This().JPEGSaveQuality();
+		int nQuality = nConfiguredQuality;
+		if (nConfiguredQuality == 0) {
+			nQuality = pImage->GetJPEGQuality();
+			if (nQuality < 1 || nQuality > 100) {
+				nQuality = 85;
+			}
+		}
 		int nJPEGStreamLen;
 		bool tjFreeNeeded;
-		void* pCompressedJPEG = CompressAndSave(sFileName, pImage, pDIB24bpp, imageSize.cx, imageSize.cy, 
-			CSettingsProvider::This().JPEGSaveQuality(), nJPEGStreamLen, tjFreeNeeded, true, !bFullSize);
+		void* pCompressedJPEG = CompressAndSave(sFileName, pImage, pDIB24bpp, imageSize.cx, imageSize.cy,
+			nQuality, nJPEGStreamLen, tjFreeNeeded, true, !bFullSize);
 		bSuccess = pCompressedJPEG != NULL;
 		if (bSuccess) {
 			nPixelHash = Helpers::CalculateJPEGFileHash(pCompressedJPEG, nJPEGStreamLen);

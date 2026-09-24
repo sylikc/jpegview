@@ -137,11 +137,15 @@ CSettingsProvider::CSettingsProvider(void) {
 	else {
 		m_eCPUAlgorithm = Helpers::ProbeCPU();
 	}
-	m_nNumCores = GetInt(_T("CPUCoresUsed"), 0, 0, 4);
+	// 0 = auto (all logical processors, capped); manual override up to 64
+	m_nNumCores = GetInt(_T("CPUCoresUsed"), 0, 0, 64);
 	if (m_nNumCores == 0) {
-		m_nNumCores = Helpers::NumCoresPerPhysicalProc();
-		if (m_nNumCores > 4) m_nNumCores = 4;
+		m_nNumCores = Helpers::NumHardwareThreads();
+		// Auto mode stops at 32 threads: beyond that strip-split overhead dominates
+		// and request-queue scanning becomes costly. Set CPUCoresUsed higher if needed.
+		if (m_nNumCores > 32) m_nNumCores = 32;
 	}
+	if (m_nNumCores < 1) m_nNumCores = 1;
 
 	CString sDownSampling = GetString(_T("DownSamplingFilter"), _T("BestQuality"));
 	if (sDownSampling.CompareNoCase(_T("NoAliasing")) == 0) {
@@ -173,7 +177,7 @@ CSettingsProvider::CSettingsProvider(void) {
 	m_bForceGDIPlus = GetBool(_T("ForceGDIPlus"), false);
 	m_bSingleInstance = GetBool(_T("SingleInstance"), false);
 	m_bSingleFullScreenInstance = GetBool(_T("SingleFullScreenInstance"), true);
-	m_nJPEGSaveQuality = GetInt(_T("JPEGSaveQuality"), 85, 0, 100);
+	m_nJPEGSaveQuality = GetInt(_T("JPEGSaveQuality"), 0, 0, 100);
 	m_nWEBPSaveQuality = GetInt(_T("WEBPSaveQuality"), 85, 0, 100);
 	m_sDefaultSaveFormat = GetString(_T("DefaultSaveFormat"), _T("jpg"));
 	m_sFilesProcessedByWIC = GetString(_T("FilesProcessedByWIC"), _T("*.wdp;*.mdp;*.hdp"));
@@ -691,7 +695,7 @@ LPCTSTR CSettingsProvider::ReadIniString(LPCTSTR key, LPCTSTR fileName, IniHashM
 		keyMap = new IniHashMap();
 		ReadIniFile(m_sIniNameUser, keyMap, pBuffer);
 	}
-	hash_map<LPCTSTR, LPCTSTR, CHashCompareLPCTSTR>::const_iterator iter;
+	IniHashMap::const_iterator iter;
 	iter = keyMap->find(key);
 	if (iter == keyMap->end()) {
 		return NULL; // not found

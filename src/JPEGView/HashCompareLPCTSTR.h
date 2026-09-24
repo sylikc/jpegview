@@ -1,12 +1,18 @@
 #pragma once
 
-// For usage in stdext::hash_map, hash and compare of type LPCTSTR
-class CHashCompareLPCTSTR
+#include <unordered_map>
+
+// Hash and key-equality for LPCTSTR, used with std::unordered_map
+class CHashLPCTSTR
 {
 public:
-	static const size_t bucket_size = 4;
-	static const size_t min_buckets = 8;
-	CHashCompareLPCTSTR() {}
 	size_t operator( )(const LPCTSTR& Key) const;
-	bool operator( )(const LPCTSTR& _Key1, const LPCTSTR& _Key2) const;
+};
+
+class CEqualLPCTSTR
+{
+public:
+	bool operator( )(const LPCTSTR& _Key1, const LPCTSTR& _Key2) const {
+		return _tcscmp(_Key1, _Key2) == 0;
+	}
 };

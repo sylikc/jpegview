@@ -262,7 +262,29 @@ static bool CPUSupportsHWMultiprocessing(void) {
 	}  
 }
 
-int NumCoresPerPhysicalProc(void) {
+int NumHardwareThreads(void) {
+	// Prefer the Win32 API so multi-socket and hybrid (P/E-core) CPUs are counted correctly.
+	// GetActiveProcessorCount is Vista+; resolve dynamically so XP builds still work.
+	typedef WORD (WINAPI *GetActiveProcessorCountFn)(WORD);
+	const WORD ALL_PROCESSOR_GROUPS_FLAG = 0xFFFF;
+	HMODULE hKernel = ::GetModuleHandle(_T("kernel32.dll"));
+	if (hKernel != NULL) {
+		GetActiveProcessorCountFn pfnGetActiveProcessorCount =
+			(GetActiveProcessorCountFn)::GetProcAddress(hKernel, "GetActiveProcessorCount");
+		if (pfnGetActiveProcessorCount != NULL) {
+			int nThreads = (int)pfnGetActiveProcessorCount(ALL_PROCESSOR_GROUPS_FLAG);
+			if (nThreads > 0) {
+				return nThreads;
+			}
+		}
+	}
+
+	SYSTEM_INFO sysInfo;
+	::GetSystemInfo(&sysInfo);
+	if (sysInfo.dwNumberOfProcessors > 0) {
+		return (int)sysInfo.dwNumberOfProcessors;
+	}
+
 	if (!CPUSupportsHWMultiprocessing()) {
 		return 1;
 	}

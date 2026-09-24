@@ -39,7 +39,7 @@ Basic on-the-fly image processing is provided - allowing adjusting typical param
 
 ### Other Features
 
-* Small and fast, uses AVX2/SSE2 and up to 4 CPU cores
+* Small and fast, uses AVX2/SSE2 and multiple CPU cores
 * High quality resampling filter, preserving sharpness of images
 * Basic image processing tools can be applied realtime during viewing
 * Movie/Slideshow mode - to play folder of JPEGs as movie

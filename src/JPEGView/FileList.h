@@ -140,10 +140,19 @@ public:
 	bool CanOpenCurrentFileForReading() const;
 
 	// Returns the raw file list of the current folder
-	std::list<CFileDesc> & GetFileList() { return m_fileList; }
+	// Waits for any background directory scan to finish first
+	std::list<CFileDesc> & GetFileList() { EnsureFileListReady(); return m_fileList; }
 
 	// delete the chain of CFileLists forward and backward and only leave the current node alive
 	void DeleteHistory(bool onlyForward = false);
+
+	// True when any background directory scan has finished and been applied
+	bool IsFileListReady() const;
+
+	// Blocks until a background directory scan has finished and the result is applied.
+	// No-op when no scan is running. Must be called (directly or via navigation APIs)
+	// before relying on the full directory contents.
+	void EnsureFileListReady();
 
 private:
 	static Helpers::ENavigationMode sm_eMode;
@@ -167,6 +176,19 @@ private:
 	int m_nMarkedIndexShow;
 
 	CDirectoryWatcher & m_directoryWatcher;
+
+	// Background directory scan (async file list). Worker only fills m_pScanResult;
+	// m_fileList is swapped in on the UI thread via EnsureFileListReady().
+	HANDLE m_hScanThread;
+	HANDLE m_hScanDone;
+	HANDLE m_hScanAbort;
+	std::list<CFileDesc>* m_pScanResult;
+	CString m_sFileToRestoreAfterScan;
+
+	void StartAsyncScan(LPCTSTR sFileToRestore);
+	void AbortAsyncScan();
+	void ApplyScanResult();
+	static unsigned __stdcall ScanThreadProc(void* pThis);
 
 	void MoveIterToLast();
 	void NextInFolder();

@@ -39,8 +39,7 @@ extern CAppModule _Module;
 
 // STL stuff
 #include  <list>
-
-#define _SILENCE_STDEXT_HASH_DEPRECATION_WARNINGS
+#include  <unordered_map>
 
 // own stuff
 #include "ImageProcessingTypes.h"

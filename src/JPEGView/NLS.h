@@ -1,9 +1,7 @@
 #pragma once
 
 #include "HashCompareLPCTSTR.h"
-#include <hash_map>
-
-using namespace stdext;
+#include <unordered_map>
 
 // Supports translation of texts from English to a target language using text files
 // with (key, value) pairs and English text as key and translated text as value.
@@ -14,7 +12,7 @@ public:
 	// e.g. GetLocalizedFileName("", "readme", "html", "ru") returns "readme_ru.html"
 	static CString GetLocalizedFileName(LPCTSTR sPath, LPCTSTR sPrefixName, LPCTSTR sExtension, LPCTSTR sLanguageCode);
 
-	// Gets the file name of the string table to use for the given ISO 639 language code 
+	// Gets the file name of the string table to use for the given ISO 639 language code
 	static CString GetStringTableFileName(LPCTSTR sLanguageCode);
 
 	// Reads the string table mapping strings from English to target language
@@ -27,6 +25,6 @@ private:
 	CNLS(void);
 	~CNLS(void);
 
-	static stdext::hash_map<LPCTSTR, LPCTSTR, CHashCompareLPCTSTR> sm_texts;
+	static std::unordered_map<LPCTSTR, LPCTSTR, CHashLPCTSTR, CEqualLPCTSTR> sm_texts;
 	static bool sm_bTableRead;
 };

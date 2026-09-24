@@ -4,6 +4,7 @@
 #include "Helpers.h"
 #include "DirectoryWatcher.h"
 #include "Shlwapi.h"
+#include <process.h>
 
 ///////////////////////////////////////////////////////////////////////////////////
 // Helpers
@@ -187,7 +188,56 @@ static LPCTSTR* GetSupportedFileEndingList() {
 	return sFileEndings;
 }
 
-CFileList::CFileList(const CString & sInitialFile, CDirectoryWatcher & directoryWatcher, 
+// sEnding must already be lower-case, without the leading dot
+static bool IsSupportedEnding(const CString& sEnding) {
+	GetSupportedFileEndingList();
+	for (int i = 0; i < nNumEndings; i++) {
+		if (sEnding == sFileEndings[i]) {
+			return true;
+		}
+	}
+	return false;
+}
+
+// Collect all supported image files in sDirectory into fileList (sorted).
+// Does not touch CFileList state - safe to run on a worker thread.
+static void CollectImageFiles(const CString& sDirectory, std::list<CFileDesc>& fileList) {
+	fileList.clear();
+	if (sDirectory.IsEmpty()) {
+		return;
+	}
+
+	// Single directory enumeration filtered by the supported-ending set.
+	// Previously each extension issued its own FindFile("*.ext") pass
+	// (up to ~48 scans of the same directory).
+	CFindFile fileFind;
+	if (fileFind.FindFile(sDirectory + _T("\\*"))) {
+		do {
+			if (fileFind.IsDirectory()) {
+				continue;
+			}
+			CString fileName = fileFind.GetFileName();
+			int lastDot = fileName.ReverseFind(_T('.'));
+			if (lastDot < 0) {
+				continue;
+			}
+			CString sEnding = fileName.Mid(lastDot + 1);
+			sEnding.MakeLower();
+			if (!IsSupportedEnding(sEnding)) {
+				continue;
+			}
+			FILETIME lastWriteTime, creationTime;
+			fileFind.GetLastWriteTime(&lastWriteTime);
+			fileFind.GetCreationTime(&creationTime);
+			CFileDesc thisFile(fileFind.GetFilePath(), &lastWriteTime, &creationTime, fileFind.GetFileSize());
+			fileList.push_back(thisFile);
+		} while (fileFind.FindNextFile());
+	}
+
+	fileList.sort();
+}
+
+CFileList::CFileList(const CString & sInitialFile, CDirectoryWatcher & directoryWatcher,
 	Helpers::ESorting eInitialSorting, bool isSortedAscending, bool bWrapAroundFolder, int nLevel, bool forceSorting)
 	: m_directoryWatcher(directoryWatcher) {
 
@@ -197,6 +247,10 @@ CFileList::CFileList(const CString & sInitialFile, CDirectoryWatcher & directory
 	m_sInitialFile = sInitialFile;
 	m_nLevel = nLevel;
 	m_next = m_prev = NULL;
+	m_hScanThread = NULL;
+	m_pScanResult = NULL;
+	m_hScanDone = ::CreateEvent(NULL, TRUE, TRUE, NULL); // initially signaled = no scan pending
+	m_hScanAbort = ::CreateEvent(NULL, TRUE, FALSE, NULL);
 	int nPos = sInitialFile.ReverseFind(_T('\\'));
 	m_sDirectory = (nPos > 0) ? sInitialFile.Left(nPos) : _T(""); // the backslash is stripped away!
 	nPos = sInitialFile.ReverseFind(_T('.'));
@@ -216,8 +270,19 @@ CFileList::CFileList(const CString & sInitialFile, CDirectoryWatcher & directory
 	m_directoryWatcher.SetCurrentDirectory(m_sDirectory);
 
 	if (!m_bIsSlideShowList) {
-		if (bImageFile || bIsDirectory) {
-			FindFiles();
+		if (bImageFile) {
+			// Fast path: seed with just the opened file so the first image can load
+			// immediately, then scan the rest of the folder in the background.
+			CFindFile fileFind;
+			if (fileFind.FindFile(sInitialFile)) {
+				AddToFileList(m_fileList, fileFind, NULL);
+			}
+			m_iter = m_iterStart = m_fileList.begin();
+			StartAsyncScan(sInitialFile);
+		} else if (bIsDirectory) {
+			// Directory open needs at least one entry before returning to the UI
+			StartAsyncScan(NULL);
+			EnsureFileListReady();
 			m_iter = FindFile(sInitialFile);
 			m_iterStart = bWrapAroundFolder ? m_iter : m_fileList.begin();
 		} else {
@@ -236,6 +301,15 @@ CFileList::CFileList(const CString & sInitialFile, CDirectoryWatcher & directory
 }
 
 CFileList::~CFileList() {
+	AbortAsyncScan();
+	if (m_hScanDone != NULL) {
+		::CloseHandle(m_hScanDone);
+		m_hScanDone = NULL;
+	}
+	if (m_hScanAbort != NULL) {
+		::CloseHandle(m_hScanAbort);
+		m_hScanAbort = NULL;
+	}
 	if (m_bDeleteHistory) {
 		DeleteHistory();
 	}
@@ -254,6 +328,7 @@ CString CFileList::GetSupportedFileEndings() {
 }
 
 void CFileList::Reload(LPCTSTR sFileName, bool clearForwardHistory) {
+	EnsureFileListReady();
 	LPCTSTR sCurrent = sFileName;
 	if (sCurrent == NULL) {
 		sCurrent = Current();
@@ -278,13 +353,17 @@ void CFileList::Reload(LPCTSTR sFileName, bool clearForwardHistory) {
 	}
 
 	if (!m_bIsSlideShowList) {
+		// Rebuild synchronously so callers (delete, save, directory watcher) can rely
+		// on an up-to-date list immediately after Reload() returns.
+		AbortAsyncScan();
 		FindFiles();
 		m_iterStart = m_bWrapAroundFolder ? FindFile(m_sInitialFile) : m_fileList.begin();
+		m_iter = FindFile(sCurrentFile); // go again to current file
 	} else {
 		VerifyFiles(); // maybe some of the files got deleted or moved
 		m_iterStart = m_fileList.begin();
+		m_iter = FindFile(sCurrentFile); // go again to current file
 	}
-	m_iter = FindFile(sCurrentFile); // go again to current file
 }
 
 bool CFileList::CurrentFileExists() const {
@@ -334,6 +413,7 @@ bool CFileList::DeleteFile(LPCTSTR fileNameWithPath) const {
 }
 
 void CFileList::FileHasRenamed(LPCTSTR sOldFileName, LPCTSTR sNewFileName) {
+	EnsureFileListReady();
 	if (_tcsicmp(sOldFileName, m_sInitialFile) == 0) {
 		m_sInitialFile = sNewFileName;
 	}
@@ -360,6 +440,7 @@ void CFileList::ModificationTimeChanged() {
 }
 
 CFileList* CFileList::Next() {
+	EnsureFileListReady();
 	m_nMarkedIndexShow = -1;
 	if (m_fileList.size() > 0) {
 		std::list<CFileDesc>::iterator iterTemp = m_iter;
@@ -400,6 +481,7 @@ CFileList* CFileList::Next() {
 }
 
 CFileList* CFileList::Prev() {
+	EnsureFileListReady();
 	m_nMarkedIndexShow = -1;
 	if (m_iter == m_iterStart) {
 		if (sm_eMode == Helpers::NM_LoopDirectory) {
@@ -428,17 +510,20 @@ CFileList* CFileList::Prev() {
 }
 
 void CFileList::First() {
+	EnsureFileListReady();
 	m_nMarkedIndexShow = -1;
 	m_iter = m_iterStart = m_fileList.begin();
 }
 
 void CFileList::Last() {
+	EnsureFileListReady();
 	m_nMarkedIndexShow = -1;
 	MoveIterToLast();
 	m_iterStart = m_fileList.begin();
 }
 
 CFileList* CFileList::AwayFromCurrent() {
+	EnsureFileListReady();
 	LPCTSTR sCurrentFile = Current();
 	LPCTSTR sNextFile = PeekNextPrev(1, true, false);
 	if (sCurrentFile == NULL || sNextFile == NULL || _tcscmp(sCurrentFile, sNextFile) == 0) {
@@ -481,6 +566,7 @@ LPCTSTR CFileList::CurrentDirectory() const {
 }
 
 int CFileList::CurrentIndex() const {
+	// Do not block: while a background scan is running the index is only based on what is visible
 	int i = 0;
 	std::list<CFileDesc>::const_iterator iter;
 	for (iter = m_fileList.begin( ); iter != m_fileList.end( ); iter++ ) {
@@ -501,6 +587,7 @@ const FILETIME* CFileList::CurrentModificationTime() const {
 }
 
 LPCTSTR CFileList::PeekNextPrev(int nIndex, bool bForward, bool bToggle) {
+	EnsureFileListReady();
 	if (bToggle) {
 		return (m_nMarkedIndexShow == 0) ? m_sMarkedFile : m_sMarkedFileCurrent;
 	} else {
@@ -518,6 +605,7 @@ LPCTSTR CFileList::PeekNextPrev(int nIndex, bool bForward, bool bToggle) {
 }
 
 void CFileList::SetSorting(Helpers::ESorting eSorting, bool sortAscending) {
+	EnsureFileListReady();
 	if (eSorting != CFileDesc::GetSorting() || sortAscending != CFileDesc::IsSortedAscending()) {
 		CString sThisFile = (m_iter != m_fileList.end()) ? m_iter->GetName() : "";
 		CFileDesc::SetSorting(eSorting, sortAscending);
@@ -540,6 +628,8 @@ void CFileList::SetNavigationMode(Helpers::ENavigationMode eMode) {
 		return;
 	}
 
+	// Note: intentionally does NOT wait for a background scan - startup sets this
+	// right after constructing a seeded list so the first image can load immediately.
 	sm_eMode = eMode;
 	DeleteHistory();
 	m_nLevel = 0;
@@ -560,6 +650,7 @@ bool CFileList::FileMarkedForToggle() {
 }
 
 void CFileList::ToggleBetweenMarkedAndCurrentFile() {
+	EnsureFileListReady();
 	if (m_nMarkedIndexShow == -1) {
 		m_nMarkedIndexShow = 0;
 	}
@@ -620,6 +711,78 @@ void CFileList::DeleteHistory(bool onlyForward) {
 ///////////////////////////////////////////////////////////////////////////////////
 // Private
 ///////////////////////////////////////////////////////////////////////////////////
+
+bool CFileList::IsFileListReady() const {
+	if (m_hScanThread == NULL) {
+		return true;
+	}
+	return ::WaitForSingleObject(m_hScanDone, 0) == WAIT_OBJECT_0;
+}
+
+void CFileList::EnsureFileListReady() {
+	if (m_hScanThread != NULL) {
+		::WaitForSingleObject(m_hScanThread, INFINITE);
+		::CloseHandle(m_hScanThread);
+		m_hScanThread = NULL;
+	}
+	ApplyScanResult();
+}
+
+void CFileList::ApplyScanResult() {
+	if (m_pScanResult == NULL) {
+		return;
+	}
+	CString sRestore = m_sFileToRestoreAfterScan;
+	if (sRestore.IsEmpty() && m_iter != m_fileList.end()) {
+		sRestore = m_iter->GetName();
+	}
+	m_fileList.swap(*m_pScanResult);
+	delete m_pScanResult;
+	m_pScanResult = NULL;
+	m_sFileToRestoreAfterScan.Empty();
+	m_iter = FindFile(sRestore);
+	m_iterStart = m_bWrapAroundFolder ? m_iter : m_fileList.begin();
+}
+
+void CFileList::AbortAsyncScan() {
+	if (m_hScanThread != NULL) {
+		::SetEvent(m_hScanAbort);
+		::WaitForSingleObject(m_hScanThread, INFINITE);
+		::CloseHandle(m_hScanThread);
+		m_hScanThread = NULL;
+	}
+	delete m_pScanResult;
+	m_pScanResult = NULL;
+	if (m_hScanAbort != NULL) {
+		::ResetEvent(m_hScanAbort);
+	}
+}
+
+void CFileList::StartAsyncScan(LPCTSTR sFileToRestore) {
+	AbortAsyncScan();
+	m_sFileToRestoreAfterScan = (sFileToRestore != NULL) ? sFileToRestore : _T("");
+	m_pScanResult = new std::list<CFileDesc>();
+	::ResetEvent(m_hScanDone);
+	unsigned int nThreadId = 0;
+	m_hScanThread = (HANDLE)_beginthreadex(NULL, 0, ScanThreadProc, this, 0, &nThreadId);
+	if (m_hScanThread == NULL) {
+		// Could not start the thread - fall back to a synchronous scan
+		CollectImageFiles(m_sDirectory, *m_pScanResult);
+		::SetEvent(m_hScanDone);
+		ApplyScanResult();
+	}
+}
+
+unsigned __stdcall CFileList::ScanThreadProc(void* pThis) {
+	CFileList* pList = (CFileList*)pThis;
+	std::list<CFileDesc> localList;
+	CollectImageFiles(pList->m_sDirectory, localList);
+	if (::WaitForSingleObject(pList->m_hScanAbort, 0) != WAIT_OBJECT_0 && pList->m_pScanResult != NULL) {
+		pList->m_pScanResult->swap(localList);
+	}
+	::SetEvent(pList->m_hScanDone);
+	return 0;
+}
 
 void CFileList::MoveIterToLast() {
 	std::list<CFileDesc>::iterator lastIter = m_iter;
@@ -801,6 +964,7 @@ CFileList* CFileList::TryCreateFileList(const CString& directory, int nNewLevel)
 	}
 
 	CFileList* pNewList = new CFileList(directory, m_directoryWatcher, CFileDesc::GetSorting(), CFileDesc::IsSortedAscending(), m_bWrapAroundFolder, nNewLevel);
+	pNewList->EnsureFileListReady(); // recursive navigation needs the full list immediately
 	if (pNewList->m_fileList.size() > 0) {
 		pNewList->m_prev = this;
 		m_next = pNewList;
@@ -812,21 +976,7 @@ CFileList* CFileList::TryCreateFileList(const CString& directory, int nNewLevel)
 }
 
 void CFileList::FindFiles() {
-	m_fileList.clear();
-	if (!m_sDirectory.IsEmpty()) {
-		CFindFile fileFind;
-		LPCTSTR* allFileEndings = GetSupportedFileEndingList();
-		for (int i = 0; i < nNumEndings; i++) {
-			if (fileFind.FindFile(m_sDirectory + _T("\\*.") + allFileEndings[i])) {
-				AddToFileList(m_fileList, fileFind, allFileEndings[i]);
-				while (fileFind.FindNextFile()) {
-					AddToFileList(m_fileList, fileFind, allFileEndings[i]);
-				}
-			}
-		}
-	}
-
-	m_fileList.sort();
+	CollectImageFiles(m_sDirectory, m_fileList);
 }
 
 void CFileList::VerifyFiles() {
@@ -844,13 +994,7 @@ void CFileList::VerifyFiles() {
 bool CFileList::IsImageFile(const CString & sEnding) {
 	CString sEndingLC = sEnding;
 	sEndingLC.MakeLower();
-	LPCTSTR* allFileEndings = GetSupportedFileEndingList();
-	for (int i = 0; i < nNumEndings; i++) {
-		if (allFileEndings[i] == sEndingLC) {
-			return true;
-		}
-	}
-	return false;
+	return IsSupportedEnding(sEndingLC);
 }
 
 bool CFileList::TryReadingSlideShowList(const CString & sSlideShowFile) {

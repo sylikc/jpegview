@@ -536,6 +536,7 @@ void CImageLoadThread::ProcessReadJPEGRequest(CRequest * request) {
 						Helpers::CalculateJPEGFileHash(pBuffer, nFileSize), IF_JPEG, false, 0, 1, 0);
 					request->Image->SetJPEGComment(Helpers::GetJPEGComment(pBuffer, nFileSize));
 					request->Image->SetJPEGChromoSampling(eChromoSubSampling);
+					request->Image->SetJPEGQuality(TurboJpeg::EstimateQuality(pBuffer, nFileSize));
 				} else if (bOutOfMemory) {
 					request->OutOfMemory = true;
 				} else {

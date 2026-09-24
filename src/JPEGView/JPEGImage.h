@@ -175,6 +175,11 @@ public:
 	TJSAMP GetJPEGChromoSampling() { return m_eJPEGChromoSampling; }
 	void SetJPEGChromoSampling(TJSAMP eSampling) { m_eJPEGChromoSampling = eSampling; }
 
+	// Estimated quality (1..100) of the original JPEG stream, or -1 if unknown.
+	// Used as the default quality when re-saving as JPEG.
+	int GetJPEGQuality() const { return m_nJPEGQuality; }
+	void SetJPEGQuality(int nQuality) { m_nJPEGQuality = nQuality; }
+
 	// Gets if lossless JPEG transformations can be applied to this image.
 	// Checks if this is a JPEG image and if the dimension of this image is dividable by the JPEG block size used.
 	bool CanUseLosslessJPEGTransformations();
@@ -360,6 +365,7 @@ private:
 	__int64 m_nPixelHash;
 	EImageFormat m_eImageFormat;
 	TJSAMP m_eJPEGChromoSampling;
+	int m_nJPEGQuality; // estimated original JPEG quality, -1 if unknown
 
 	// multiframe and GIF animation related data
 	bool m_bIsAnimation;
