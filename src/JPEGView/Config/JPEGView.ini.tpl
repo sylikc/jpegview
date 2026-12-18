@@ -528,10 +528,10 @@ SlideShowEffectTime=250
 ; CAUTION: Use at your own risk! Be aware that the original image file is overridden and cannot be restored anymore!
 OverwriteOriginalFileWithoutSaveDialog=false
 
-; If set to true, lossless JPEG transformations will trim the image as needed without prompting the user.
+; If set to true, lossless JPEG transformations will crop the image as needed without prompting the user.
 ; This will remove 15 pixel rows/columns at the image borders in worst case.
-; CAUTION: Use at your own risk! Be aware that the original image file is overridden and the trimmed borders cannot be restored anymore!
-TrimWithoutPromptLosslessJPEG=false
+; CAUTION: Use at your own risk! Be aware that the original image file is overwritten and the cropped borders cannot be restored!
+CropWithoutPromptLosslessJPEG=false
 
 ; Type of confirmation required when deleting a file with the 'x' button on the navigation panel
 ; Possible values: Never, OnlyWhenNoRecycleBin, Always
